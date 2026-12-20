@@ -35,7 +35,7 @@ class _ChatTabState extends ConsumerState<ChatTab> {
               child: Text('Chats', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: g.text)),
             ),
             _Row(icon: Icons.admin_panel_settings_outlined, title: 'School Admin', sub: _last(_find(threads, 'ADMIN')), onTap: () => setState(() => _channel = 'ADMIN')),
-            _Row(icon: Icons.school_outlined, title: 'Teacher / Staff', sub: _last(_find(threads, 'TEACHER_STAFF')), onTap: () => setState(() => _channel = 'TEACHER_STAFF')),
+            _Row(icon: Icons.school_outlined, title: 'Admin & Teacher', sub: _last(_find(threads, 'TEACHER_STAFF')), onTap: () => setState(() => _channel = 'TEACHER_STAFF')),
           ]);
         }
         final t = _find(threads, _channel!);
@@ -57,7 +57,11 @@ class _ChatTabState extends ConsumerState<ChatTab> {
               const SizedBox(width: 10),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(_channel == 'ADMIN' ? 'School Admin' : 'Teacher / Staff', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: g.text, height: 1.15)),
+                  Text(_channel == 'ADMIN' ? 'School Admin' : 'Admin & Teacher', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: g.text, height: 1.15)),
+                  Text(
+                    _channel == 'ADMIN' ? 'Both parents & Admin' : 'Both parents, Admin & Teacher',
+                    style: const TextStyle(fontSize: 11, color: G.success),
+                  ),
                 ]),
               ),
             ]),
@@ -68,7 +72,7 @@ class _ChatTabState extends ConsumerState<ChatTab> {
                 : ChatThreadView(
                     messagesPath: '/family/threads/${t['id']}/messages',
                     sendPath: '/family/threads/${t['id']}/messages',
-                    sendExtra: {'topic': _channel == 'ADMIN' ? 'Admin' : 'Teacher / Staff'},
+                    sendExtra: {'topic': _channel == 'ADMIN' ? 'Admin' : 'Admin & Teacher'},
                   ),
           ),
         ]);

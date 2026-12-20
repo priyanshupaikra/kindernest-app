@@ -130,6 +130,25 @@ class _AdminChatsViewState extends ConsumerState<AdminChatsView> {
                                             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: sel ? Colors.white : g.text),
                                           ),
                                         ),
+                                        if (t['recipient_type'] != 'STAFF')
+                                          Container(
+                                            margin: const EdgeInsets.only(right: 4),
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                            decoration: BoxDecoration(
+                                              color: sel
+                                                  ? Colors.white.withValues(alpha: .2)
+                                                  : (t['kind'] == 'ADMIN' ? g.primary : Colors.blue).withValues(alpha: .15),
+                                              borderRadius: BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              t['kind'] == 'ADMIN' ? 'Admin' : 'Teacher',
+                                              style: TextStyle(
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: sel ? Colors.white : (t['kind'] == 'ADMIN' ? g.primary : Colors.blue),
+                                              ),
+                                            ),
+                                          ),
                                         if (t['room_name'] != null)
                                           Text('${t['room_name']}', style: TextStyle(fontSize: 10, color: sel ? Colors.white70 : g.muted)),
                                       ]),
@@ -186,7 +205,11 @@ class _AdminChatsViewState extends ConsumerState<AdminChatsView> {
                           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                         ),
                         Text(
-                          channel == 'STAFF' ? 'Admin ↔ Teacher' : 'Admin ↔ Both Parents',
+                          channel == 'STAFF'
+                              ? 'Admin ↔ Teacher'
+                              : active['kind'] == 'ADMIN'
+                                  ? 'Admin ↔ Both Parents'
+                                  : 'Teacher ↔ Both Parents (Admin can reply)',
                           style: const TextStyle(fontSize: 10, color: G.success),
                         ),
                       ]),

@@ -132,8 +132,10 @@ class _ChatThreadViewState extends ConsumerState<ChatThreadView> {
                   final m = l[i];
                   final mine = m['is_mine'] == true;
                   final parsed = parseChatBody('${m['body']}');
+                  // Roomier spacing: 12px between messages, 18px when the sender changes.
+                  final nextMine = i + 1 < l.length ? l[i + 1]['is_mine'] == true : mine;
                   return Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
+                    padding: EdgeInsets.only(bottom: nextMine == mine ? 12 : 18),
                     child: Align(
                       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
                       child: Container(

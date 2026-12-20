@@ -16,6 +16,9 @@ class AdminStudentsView extends ConsumerWidget {
     final lastC = TextEditingController();
     final rooms = ref.read(adminRoomsProvider).maybeWhen(data: (d) => d, orElse: () => <J>[]);
     String? selectedRoomId = rooms.isNotEmpty ? '${rooms.first['id']}' : null;
+    // Backend requires `dob` (CreateStudentSchema); default to ~3 years old like the web form.
+    var dob = DateTime(DateTime.now().year - 3, 6, 15);
+    String two(int n) => n.toString().padLeft(2, '0');
 
     final ok = await showDialog<bool>(
       context: context,
@@ -28,6 +31,22 @@ class AdminStudentsView extends ConsumerWidget {
               TextField(controller: firstC, decoration: const InputDecoration(hintText: 'First Name')),
               const SizedBox(height: 10),
               TextField(controller: lastC, decoration: const InputDecoration(hintText: 'Last Name')),
+              const SizedBox(height: 10),
+              InkWell(
+                onTap: () async {
+                  final d = await showDatePicker(
+                    context: ctx,
+                    initialDate: dob,
+                    firstDate: DateTime(DateTime.now().year - 18),
+                    lastDate: DateTime.now(),
+                  );
+                  if (d != null) setS(() => dob = d);
+                },
+                child: InputDecorator(
+                  decoration: const InputDecoration(labelText: 'Date of birth'),
+                  child: Text('${dob.year}-${two(dob.month)}-${two(dob.day)}'),
+                ),
+              ),
               if (rooms.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
@@ -53,11 +72,50 @@ class AdminStudentsView extends ConsumerWidget {
       await ref.read(apiProvider).post('/admin/students', {
         'first_name': firstC.text.trim(),
         'last_name': lastC.text.trim(),
+        'dob': '${dob.year}-${two(dob.month)}-${two(dob.day)}',
         if (selectedRoomId != null) 'room_id': selectedRoomId,
       });
       ref.invalidate(adminStudentsProvider);
       ref.invalidate(adminOverviewProvider);
       if (context.mounted) toast(context, 'Student added.');
+    } on ApiError catch (e) {
+      if (context.mounted) toast(context, e.message, error: true);
+    }
+  }
+
+  Future<void> _updateStudentStatus(BuildContext context, WidgetRef ref, J s, String status) async {
+    try {
+      await ref.read(apiProvider).patch('/admin/students/${s['id']}', {'status': status});
+      ref.invalidate(adminStudentsProvider);
+      ref.invalidate(adminOverviewProvider);
+      if (context.mounted) toast(context, 'Updated ${s['first_name']} to $status.');
+    } on ApiError catch (e) {
+      if (context.mounted) toast(context, e.message, error: true);
+    }
+  }
+
+  Future<void> _confirmDeleteStudent(BuildContext context, WidgetRef ref, J s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Student?'),
+        content: Text('Permanently delete ${s['first_name']} ${s['last_name']}? If they have recorded payments, suspend or deactivate instead.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: G.allergy),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(apiProvider).delete('/admin/students/${s['id']}');
+      ref.invalidate(adminStudentsProvider);
+      ref.invalidate(adminOverviewProvider);
+      if (context.mounted) toast(context, 'Student deleted.');
     } on ApiError catch (e) {
       if (context.mounted) toast(context, e.message, error: true);
     }
@@ -190,6 +248,7 @@ class AdminStudentsView extends ConsumerWidget {
                   final room = (s['room'] as Map?)?['name'] ?? 'Unassigned';
                   final parents = asList(s['parents']);
                   final allergies = asList(s['allergies']);
+                  final status = '${s['status'] ?? 'ACTIVE'}'.toUpperCase();
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 10),
@@ -207,6 +266,23 @@ class AdminStudentsView extends ConsumerWidget {
                       title: Row(
                         children: [
                           Expanded(child: Text(name, style: const TextStyle(fontWeight: FontWeight.w600))),
+                          if (status != 'ACTIVE')
+                            Container(
+                              margin: const EdgeInsets.only(right: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: (status == 'SUSPENDED' ? G.warning : status == 'WITHDRAWN' ? G.allergy : g.muted).withValues(alpha: .14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                status,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: status == 'SUSPENDED' ? G.warning : status == 'WITHDRAWN' ? G.allergy : g.muted,
+                                ),
+                              ),
+                            ),
                           if (allergies.isNotEmpty)
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -219,7 +295,33 @@ class AdminStudentsView extends ConsumerWidget {
                         '$room · ${parents.length} ${parents.length == 1 ? 'parent' : 'parents'}',
                         style: TextStyle(fontSize: 12, color: g.muted),
                       ),
-                      trailing: Icon(Icons.chevron_right, color: g.muted),
+                      trailing: PopupMenuButton<String>(
+                        icon: Icon(Icons.more_vert, color: g.muted, size: 20),
+                        onSelected: (action) {
+                          if (action == 'view') {
+                            _showStudentDetail(context, s);
+                          } else if (action == 'delete') {
+                            _confirmDeleteStudent(context, ref, s);
+                          } else {
+                            _updateStudentStatus(context, ref, s, action);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(value: 'view', child: Text('View Details')),
+                          if (status != 'ACTIVE')
+                            const PopupMenuItem(value: 'ACTIVE', child: Text('Activate Student')),
+                          if (status != 'SUSPENDED')
+                            const PopupMenuItem(value: 'SUSPENDED', child: Text('Suspend Student')),
+                          if (status != 'INACTIVE')
+                            const PopupMenuItem(value: 'INACTIVE', child: Text('Deactivate Student')),
+                          if (status != 'WITHDRAWN')
+                            const PopupMenuItem(value: 'WITHDRAWN', child: Text('Mark Withdrawn')),
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete Student', style: TextStyle(color: G.allergy)),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }),

@@ -80,6 +80,47 @@ class AdminStaffView extends ConsumerWidget {
     }
   }
 
+  Future<void> _toggleSuspendTeacher(BuildContext context, WidgetRef ref, J st) async {
+    final isSuspended = '${st['status'] ?? 'ACTIVE'}'.toUpperCase() == 'SUSPENDED';
+    final nextStatus = isSuspended ? 'ACTIVE' : 'SUSPENDED';
+    try {
+      await ref.read(apiProvider).patch('/staff/${st['id']}', {'status': nextStatus});
+      ref.invalidate(adminStaffProvider);
+      if (context.mounted) {
+        toast(context, isSuspended ? 'Activated ${st['full_name']}.' : 'Suspended ${st['full_name']}.');
+      }
+    } on ApiError catch (e) {
+      if (context.mounted) toast(context, e.message, error: true);
+    }
+  }
+
+  Future<void> _confirmDeleteTeacher(BuildContext context, WidgetRef ref, J st) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Teacher?'),
+        content: Text('Remove ${st['full_name']} from this school branch?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: G.allergy),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(apiProvider).delete('/staff/${st['id']}');
+      ref.invalidate(adminStaffProvider);
+      ref.invalidate(adminOverviewProvider);
+      if (context.mounted) toast(context, 'Teacher deleted.');
+    } on ApiError catch (e) {
+      if (context.mounted) toast(context, e.message, error: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final g = context.g;
@@ -158,8 +199,48 @@ class AdminStaffView extends ConsumerWidget {
                                       style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.white),
                                     ),
                                   ),
+                                  if ('${st['status'] ?? 'ACTIVE'}'.toUpperCase() == 'SUSPENDED') ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: G.warning.withValues(alpha: .16),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: const Text(
+                                        'SUSPENDED',
+                                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: G.warning),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
+                            ),
+                            PopupMenuButton<String>(
+                              icon: Icon(Icons.more_vert, color: g.muted, size: 20),
+                              onSelected: (action) {
+                                if (action == 'pw') {
+                                  _generateCredentials(context, ref, st);
+                                } else if (action == 'suspend') {
+                                  _toggleSuspendTeacher(context, ref, st);
+                                } else if (action == 'delete') {
+                                  _confirmDeleteTeacher(context, ref, st);
+                                }
+                              },
+                              itemBuilder: (_) {
+                                final isSusp = '${st['status'] ?? 'ACTIVE'}'.toUpperCase() == 'SUSPENDED';
+                                return [
+                                  const PopupMenuItem(value: 'pw', child: Text('Generate Password')),
+                                  PopupMenuItem(
+                                    value: 'suspend',
+                                    child: Text(isSusp ? 'Activate Teacher' : 'Suspend Teacher'),
+                                  ),
+                                  const PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text('Delete Teacher', style: TextStyle(color: G.allergy)),
+                                  ),
+                                ];
+                              },
                             ),
                           ],
                         ),
@@ -167,18 +248,6 @@ class AdminStaffView extends ConsumerWidget {
                         Text(
                           '${st['email'] ?? 'No email'} · ${rooms.isEmpty ? 'All Classes' : rooms}',
                           style: TextStyle(fontSize: 12, color: g.muted),
-                        ),
-                        const SizedBox(height: 10),
-                        OutlinedButton.icon(
-                          onPressed: () => _generateCredentials(context, ref, st),
-                          icon: const Icon(Icons.key_outlined, size: 15),
-                          label: const Text('Generate Password', style: TextStyle(fontSize: 12)),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: g.text,
-                            side: BorderSide(color: g.border),
-                            shape: const StadiumBorder(),
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                          ),
                         ),
                       ],
                     ),

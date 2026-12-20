@@ -76,6 +76,25 @@ class NotebookShell extends ConsumerStatefulWidget {
 
 class _NotebookShellState extends ConsumerState<NotebookShell> {
   final _key = GlobalKey<ScaffoldState>();
+  bool _planReadOnly = false;
+  int _seatsUsed = 0;
+  int _seatLimit = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() async {
+      try {
+        final r = await ref.read(apiProvider).get('/subscription/status');
+        if (!mounted) return;
+        setState(() {
+          _planReadOnly = r['read_only'] == true;
+          _seatsUsed = (r['seats_used'] as num?)?.toInt() ?? 0;
+          _seatLimit = (r['seat_limit'] as num?)?.toInt() ?? 0;
+        });
+      } catch (_) {}
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -239,9 +258,41 @@ class _NotebookShellState extends ConsumerState<NotebookShell> {
                 child: MediaQuery.removePadding(
                   context: context,
                   removeTop: true,
-                  child: widget.flush
-                      ? widget.body
-                      : Padding(padding: EdgeInsets.fromLTRB(14, widget.fullBleed ? 8 : 14, 14, 8), child: widget.body),
+                  child: Column(
+                    children: [
+                      if (_planReadOnly && s.role != 'HQ_SUPER_ADMIN')
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: G.warning.withValues(alpha: .15),
+                            border: Border(bottom: BorderSide(color: G.warning.withValues(alpha: .35))),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.lock_outline, size: 15, color: G.warning),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Plan Expired — Read-Only Mode. Editing is closed until renewed.',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: G.warning),
+                                ),
+                              ),
+                              if (_seatLimit > 0)
+                                Text(
+                                  '$_seatsUsed/$_seatLimit',
+                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: G.warning),
+                                ),
+                            ],
+                          ),
+                        ),
+                      Expanded(
+                        child: widget.flush
+                            ? widget.body
+                            : Padding(padding: EdgeInsets.fromLTRB(14, widget.fullBleed ? 8 : 14, 14, 8), child: widget.body),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

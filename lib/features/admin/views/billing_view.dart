@@ -1,30 +1,208 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/api.dart';
 import '../../../core/format.dart';
+import '../../../core/providers.dart';
 import '../../../core/theme.dart';
 import '../../../widgets/common.dart';
 import '../../../widgets/skeleton.dart';
 import '../admin_data.dart';
 
-class AdminBillingView extends ConsumerWidget {
+class AdminBillingView extends ConsumerStatefulWidget {
   const AdminBillingView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AdminBillingView> createState() => _AdminBillingViewState();
+}
+
+class _AdminBillingViewState extends ConsumerState<AdminBillingView> {
+  String _tab = 'dues'; // dues | history | generate
+  late String _month = () {
+    final d = DateTime.now();
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}';
+  }();
+  String _scope = 'ALL'; // ALL | ROOM | STUDENT
+  String? _roomId;
+  String? _studentId;
+  final _customAmtC = TextEditingController();
+  final _descC = TextEditingController();
+  bool _generating = false;
+
+  @override
+  void dispose() {
+    _customAmtC.dispose();
+    _descC.dispose();
+    super.dispose();
+  }
+
+  Future<void> _showEditAmountDialog(J inv, String studentLabel) async {
+    final totalMinor = (inv['total_minor'] as num?)?.toInt() ?? 0;
+    final paidMinor = (inv['paid_minor'] as num?)?.toInt() ?? 0;
+    final amtC = TextEditingController(text: '${(totalMinor / 100).round()}');
+    final reasonC = TextEditingController();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit / Discount Invoice'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(studentLabel, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            if (paidMinor > 0)
+              Text('Already paid: ${fmtMoney(paidMinor)}', style: TextStyle(fontSize: 11, color: context.g.muted)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: amtC,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'New Total Amount (₹)'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: reasonC,
+              decoration: const InputDecoration(labelText: 'Discount / Reason (Optional)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final newMinor = ((int.tryParse(amtC.text.trim()) ?? 0) * 100).clamp(0, 999999999);
+    try {
+      await ref.read(apiProvider).patch('/billing/invoices/${inv['id']}', {
+        'total_minor': newMinor,
+        if (reasonC.text.trim().isNotEmpty) 'discount_reason': reasonC.text.trim(),
+      });
+      ref.invalidate(adminInvoicesProvider);
+      ref.invalidate(adminOverviewProvider);
+      if (mounted) toast(context, 'Updated invoice amount.');
+    } on ApiError catch (e) {
+      if (mounted) toast(context, e.message, error: true);
+    }
+  }
+
+  Future<void> _showCollectDialog(J inv, String studentLabel) async {
+    final balanceMinor = (inv['balance_minor'] as num?)?.toInt() ?? (inv['total_minor'] as num?)?.toInt() ?? 0;
+    final amtC = TextEditingController(text: '${(balanceMinor / 100).round()}');
+    String method = 'CASH';
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Collect Payment'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('$studentLabel · Due ${fmtMoney(balanceMinor)}', style: const TextStyle(fontSize: 12)),
+              const SizedBox(height: 10),
+              TextField(
+                controller: amtC,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Amount (₹)'),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: method,
+                items: const [
+                  DropdownMenuItem(value: 'CASH', child: Text('Cash')),
+                  DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+                  DropdownMenuItem(value: 'BANK_TRANSFER', child: Text('Bank Transfer')),
+                  DropdownMenuItem(value: 'CARD', child: Text('Card')),
+                ],
+                onChanged: (v) => setS(() => method = v ?? 'CASH'),
+                decoration: const InputDecoration(labelText: 'Method'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Record')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final payMinor = ((int.tryParse(amtC.text.trim()) ?? 0) * 100);
+    if (payMinor <= 0) return;
+    try {
+      await ref.read(apiProvider).post('/billing/invoices/${inv['id']}/collect', {
+        'amount_minor': payMinor,
+        'method': method,
+      });
+      ref.invalidate(adminInvoicesProvider);
+      ref.invalidate(adminOverviewProvider);
+      if (mounted) toast(context, 'Recorded payment.');
+    } on ApiError catch (e) {
+      if (mounted) toast(context, e.message, error: true);
+    }
+  }
+
+  Future<void> _generateInvoices() async {
+    setState(() => _generating = true);
+    try {
+      final body = <String, dynamic>{
+        'month': _month,
+        'due_date': '$_month-10',
+        if (_scope == 'ROOM' && _roomId != null) 'room_id': _roomId,
+        if (_scope == 'STUDENT' && _studentId != null) ...{
+          'student_id': _studentId,
+          if (_customAmtC.text.trim().isNotEmpty)
+            'custom_amount_minor': (int.tryParse(_customAmtC.text.trim()) ?? 0) * 100,
+          if (_descC.text.trim().isNotEmpty) 'description': _descC.text.trim(),
+        },
+      };
+      final res = await ref.read(apiProvider).post('/billing/invoices/generate-monthly', body);
+      ref.invalidate(adminInvoicesProvider);
+      ref.invalidate(adminOverviewProvider);
+      if (mounted) {
+        setState(() => _tab = 'dues');
+        toast(context, 'Generated ${res['generated_count'] ?? 0} invoice(s).');
+      }
+    } on ApiError catch (e) {
+      if (mounted) toast(context, e.message, error: true);
+    } finally {
+      if (mounted) setState(() => _generating = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final g = context.g;
     final q = ref.watch(adminSearchProvider).trim().toLowerCase();
     final invAsync = ref.watch(adminInvoicesProvider);
+    final students = ref.watch(adminStudentsProvider).maybeWhen(data: (d) => d, orElse: () => <J>[]);
+    final rooms = ref.watch(adminRoomsProvider).maybeWhen(data: (d) => d, orElse: () => <J>[]);
+
+    String studentNameFor(J inv) {
+      final sid = '${inv['student_id'] ?? ''}';
+      final match = students.where((s) => '${s['id']}' == sid).firstOrNull;
+      if (match != null) return '${match['first_name']} ${match['last_name']}'.trim();
+      return '${inv['student_name'] ?? 'Student'}';
+    }
 
     return AsyncBody<List<J>>(
       value: invAsync,
       skeleton: const SkeletonList(),
       onRetry: () => ref.invalidate(adminInvoicesProvider),
       builder: (all) {
-        final list = all.where((inv) {
+        final dues = all.where((inv) => '${inv['status'] ?? ''}'.toUpperCase() != 'PAID').toList();
+        final history = all.where((inv) => '${inv['status'] ?? ''}'.toUpperCase() == 'PAID').toList();
+        final totalDueMinor = dues.fold<int>(
+          0,
+          (sum, inv) => sum + ((inv['balance_minor'] as num?)?.toInt() ?? (inv['total_minor'] as num?)?.toInt() ?? 0),
+        );
+
+        final activeList = (_tab == 'dues' ? dues : history).where((inv) {
           if (q.isEmpty) return true;
-          final student = '${(inv['student'] as Map?)?['first_name'] ?? ''} ${(inv['student'] as Map?)?['last_name'] ?? ''} ${inv['student_name'] ?? ''}'.toLowerCase();
-          final status = '${inv['status'] ?? ''}'.toLowerCase();
-          return student.contains(q) || status.contains(q);
+          return studentNameFor(inv).toLowerCase().contains(q) ||
+              '${inv['status'] ?? ''}'.toLowerCase().contains(q);
         }).toList();
 
         return RefreshIndicator(
@@ -35,27 +213,127 @@ class AdminBillingView extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text('Fees & Invoices (${list.length})', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Fee Collect', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: G.warning.withValues(alpha: .14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'Dues: ${fmtMoney(totalDueMinor)}',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: G.warning),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
-              if (list.isEmpty)
-                const EmptyCard(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: Text('Dues (${dues.length})'),
+                    selected: _tab == 'dues',
+                    onSelected: (_) => setState(() => _tab = 'dues'),
+                  ),
+                  ChoiceChip(
+                    label: Text('History (${history.length})'),
+                    selected: _tab == 'history',
+                    onSelected: (_) => setState(() => _tab = 'history'),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Generate'),
+                    selected: _tab == 'generate',
+                    onSelected: (_) => setState(() => _tab = 'generate'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_tab == 'generate')
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: g.surfaceAlt,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: g.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Generate Monthly / Custom Invoices', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        initialValue: _scope,
+                        items: const [
+                          DropdownMenuItem(value: 'ALL', child: Text('All Active Students')),
+                          DropdownMenuItem(value: 'ROOM', child: Text('Specific Class')),
+                          DropdownMenuItem(value: 'STUDENT', child: Text('Particular Student')),
+                        ],
+                        onChanged: (v) => setState(() => _scope = v ?? 'ALL'),
+                        decoration: const InputDecoration(labelText: 'Generate For'),
+                      ),
+                      if (_scope == 'ROOM' && rooms.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        DropdownButtonFormField<String>(
+                          initialValue: _roomId ?? '${rooms.first['id']}',
+                          items: rooms
+                              .map((r) => DropdownMenuItem(value: '${r['id']}', child: Text('${r['name']}')))
+                              .toList(),
+                          onChanged: (v) => setState(() => _roomId = v),
+                          decoration: const InputDecoration(labelText: 'Class'),
+                        ),
+                      ],
+                      if (_scope == 'STUDENT' && students.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        DropdownButtonFormField<String>(
+                          initialValue: _studentId ?? '${students.first['id']}',
+                          items: students
+                              .map((s) => DropdownMenuItem(value: '${s['id']}', child: Text('${s['first_name']} ${s['last_name']}')))
+                              .toList(),
+                          onChanged: (v) => setState(() => _studentId = v),
+                          decoration: const InputDecoration(labelText: 'Student'),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _customAmtC,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Custom Fee ₹ (Optional)'),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _descC,
+                          decoration: const InputDecoration(labelText: 'Description (Optional)'),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: PillButton(
+                          label: _generating ? 'Generating...' : 'Generate for $_month',
+                          icon: Icons.receipt_long_outlined,
+                          onTap: _generating ? () {} : _generateInvoices,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (activeList.isEmpty)
+                EmptyCard(
                   icon: Icons.receipt_long_outlined,
-                  title: 'No invoices yet',
-                  subtitle: 'Invoices and fee records will appear here.',
+                  title: _tab == 'dues' ? 'No pending dues' : 'No payment history',
+                  subtitle: _tab == 'dues' ? 'Generate monthly invoices or check History.' : 'Collected payments will appear here.',
                 )
               else
-                ...list.map((inv) {
+                ...activeList.map((inv) {
                   final status = '${inv['status'] ?? 'OPEN'}'.toUpperCase();
                   final isPaid = status == 'PAID';
-                  final isOverdue = status == 'OVERDUE';
-                  final badgeColor = isPaid
-                      ? G.success
-                      : isOverdue
-                          ? G.allergy
-                          : G.warning;
-                  final student = inv['student_name'] ??
-                      '${(inv['student'] as Map?)?['first_name'] ?? ''} ${(inv['student'] as Map?)?['last_name'] ?? ''}'.trim();
-                  final total = inv['total_minor'] as num? ?? inv['amount_minor'] as num? ?? 0;
+                  final student = studentNameFor(inv);
+                  final dueMinor = (inv['balance_minor'] as num?)?.toInt() ?? (inv['total_minor'] as num?)?.toInt() ?? 0;
+                  final totalMinor = (inv['total_minor'] as num?)?.toInt() ?? 0;
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 10),
@@ -65,49 +343,45 @@ class AdminBillingView extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: g.border),
                     ),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(color: g.surface, shape: BoxShape.circle),
-                          child: Icon(Icons.receipt_long_outlined, color: g.primary, size: 19),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '$student'.isEmpty ? 'Invoice' : '$student',
-                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Due ${fmtDate(inv['due_date'])}',
-                                style: TextStyle(fontSize: 12, color: g.muted),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                        Row(
                           children: [
-                            Text(fmtMoney(total), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 4),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: badgeColor.withValues(alpha: .14),
-                                borderRadius: BorderRadius.circular(999),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(student, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                                  Text('Due ${fmtDate(inv['due_date'])} · Total ${fmtMoney(totalMinor)}', style: TextStyle(fontSize: 11, color: g.muted)),
+                                ],
                               ),
-                              child: Text(
-                                status,
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: badgeColor),
-                              ),
+                            ),
+                            Text(
+                              fmtMoney(isPaid ? totalMinor : dueMinor),
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                             ),
                           ],
                         ),
+                        if (!isPaid) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () => _showEditAmountDialog(inv, student),
+                                icon: const Icon(Icons.edit_outlined, size: 14),
+                                label: const Text('Edit / Discount', style: TextStyle(fontSize: 11)),
+                                style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+                              ),
+                              const SizedBox(width: 8),
+                              PillButton(
+                                label: 'Collect',
+                                small: true,
+                                onTap: () => _showCollectDialog(inv, student),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   );

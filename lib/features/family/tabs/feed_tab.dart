@@ -236,6 +236,10 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final g = context.g;
+    // Text-only bubbles should hug their content; the right-aligned time row would
+    // otherwise stretch every bubble to the max width. Media bubbles keep full width.
+    final hug = e.photo == null && e.video == null;
+    Widget fit(Widget c) => hug ? IntrinsicWidth(child: c) : c;
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -247,7 +251,7 @@ class _Bubble extends StatelessWidget {
           borderRadius: const BorderRadius.only(topLeft: Radius.circular(4), topRight: Radius.circular(16), bottomLeft: Radius.circular(16), bottomRight: Radius.circular(16)),
           boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .04), blurRadius: 2, offset: const Offset(0, 1))],
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        child: fit(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (e.deletedBy != null)
             Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.block, size: 14, color: g.muted),
@@ -287,7 +291,7 @@ class _Bubble extends StatelessWidget {
             alignment: Alignment.centerRight,
             child: Text('${e.edited && e.deletedBy == null ? 'edited  ' : ''}${e.time}', style: TextStyle(fontSize: 10, fontFamily: 'monospace', color: g.muted)),
           ),
-        ]),
+        ])),
       ),
     );
   }

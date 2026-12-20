@@ -4,10 +4,12 @@ import '../../widgets/shell.dart';
 import 'admin_data.dart';
 import 'views/billing_view.dart';
 import 'views/chats_view.dart';
+import 'views/learning_view.dart';
 import 'views/overview_view.dart';
 import 'views/rooms_view.dart';
 import 'views/staff_view.dart';
 import 'views/students_view.dart';
+import 'views/subscription_view.dart';
 
 class AdminShell extends ConsumerWidget {
   const AdminShell({super.key});
@@ -22,7 +24,9 @@ class AdminShell extends ConsumerWidget {
       NavItem('students', 'Students & Parents', Icons.child_care_outlined),
       NavItem('rooms', 'Classes', Icons.meeting_room_outlined),
       NavItem('staff', 'Teachers', Icons.badge_outlined),
+      NavItem('learning', 'Learning', Icons.menu_book_outlined),
       NavItem('billing', 'Fees & Invoices', Icons.receipt_long_outlined),
+      NavItem('subscription', 'Subscription', Icons.workspace_premium_outlined),
       NavItem('chats', 'Messaging', Icons.forum_outlined),
     ];
 
@@ -30,7 +34,9 @@ class AdminShell extends ConsumerWidget {
       'students' => const AdminStudentsView(),
       'rooms' => const AdminRoomsView(),
       'staff' => const AdminStaffView(),
+      'learning' => const AdminLearningView(),
       'billing' => const AdminBillingView(),
+      'subscription' => const AdminSubscriptionView(),
       'chats' => const AdminChatsView(),
       _ => const AdminOverviewView(),
     };
