@@ -43,12 +43,12 @@ class HomeView extends ConsumerWidget {
           ref.invalidate(roomsProvider);
           ref.invalidate(roomStatsProvider);
         },
-        child: ListView(children: [
-          HeroBanner(bordered: false, title: 'Welcome back, $name 👋', subtitle: 'Here\'s what\'s happening in your classrooms today.'),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            HeroBanner(bordered: false, title: 'Welcome back, $name 👋', subtitle: 'Here\'s what\'s happening in your classrooms today.'),
+            const SizedBox(height: 14),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('My Classrooms', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
               if (list.isEmpty) Text('No rooms assigned yet. Use "Join with Class ID" in the Rooms menu.', style: TextStyle(fontSize: 12, color: g.muted)),
@@ -80,8 +80,8 @@ class HomeView extends ConsumerWidget {
                   ),
                 ),
             ]),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }

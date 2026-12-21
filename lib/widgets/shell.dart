@@ -2,6 +2,7 @@ import 'skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/format.dart';
+import '../core/api.dart' show ApiError;
 import '../core/providers.dart';
 import '../core/theme.dart';
 import 'common.dart';
@@ -59,6 +60,7 @@ class NotebookShell extends ConsumerStatefulWidget {
     this.flush = false,
     this.fullBleed = false,
     this.extraHeader,
+    this.onOpenAcademySettings,
   });
   final String portalName, roleBadge;
   final Widget body;
@@ -69,6 +71,7 @@ class NotebookShell extends ConsumerStatefulWidget {
   final Widget? leftRail, rightBanner, extraHeader;
   final List<QuickAction> actions;
   final bool flush, fullBleed;
+  final VoidCallback? onOpenAcademySettings;
 
   @override
   ConsumerState<NotebookShell> createState() => _NotebookShellState();
@@ -102,6 +105,7 @@ class _NotebookShellState extends ConsumerState<NotebookShell> {
     final s = ref.watch(authStateProvider).session!;
     final dark = ref.watch(darkModeProvider);
     final bcs = ref.watch(broadcastsProvider).maybeWhen(data: (d) => d, orElse: () => <Map<String, dynamic>>[]);
+    final returnSession = ref.watch(returnSessionProvider);
     final hasRight = widget.actions.isNotEmpty || widget.rightBanner != null;
     final topInset = MediaQuery.of(context).padding.top;
 
@@ -151,25 +155,31 @@ class _NotebookShellState extends ConsumerState<NotebookShell> {
           Container(
             height: 64 + topInset,
             padding: EdgeInsets.fromLTRB(12, topInset, 12, 0),
-            decoration: BoxDecoration(
-              color: g.elevated.withValues(alpha: .95),
-              border: Border(bottom: BorderSide(color: g.border.withValues(alpha: .6))),
-            ),
+            decoration: BoxDecoration(color: g.bg),
             child: Row(children: [
               if (widget.leftRail != null) ...[
                 _IconBtn(Icons.menu, () => _key.currentState?.openDrawer()),
                 const SizedBox(width: 2),
               ],
-              ClipOval(child: Image.asset('assets/logo.png', width: 36, height: 36, fit: BoxFit.cover)),
+              Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: g.primary, borderRadius: BorderRadius.circular(14)),
+                child: Text(
+                  (s.orgName.isNotEmpty ? s.orgName : widget.portalName)[0].toUpperCase(),
+                  style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
+                ),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(s.branchName.isNotEmpty ? s.orgName : widget.portalName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, height: 1.15, letterSpacing: -.2)),
-                  Text('LEARN • PLAY • GROW',
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: .8, color: g.muted)),
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, height: 1.15)),
+                  Text('LEARN · PLAY · GROW',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 2, color: g.muted)),
                 ]),
               ),
               _IconBtn(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
@@ -197,13 +207,9 @@ class _NotebookShellState extends ConsumerState<NotebookShell> {
                   width: 34,
                   height: 34,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    gradient: G.pillGradient,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: g.primary, width: 2),
-                  ),
+                  decoration: const BoxDecoration(color: Color(0xFFFFC93C), shape: BoxShape.circle),
                   child: Text(initials(s.fullName),
-                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                      style: const TextStyle(color: Color(0xFF2A2150), fontSize: 13, fontWeight: FontWeight.w800)),
                 ),
               ),
             ]),
@@ -246,53 +252,72 @@ class _NotebookShellState extends ConsumerState<NotebookShell> {
             ),
           // ---- Main canvas ----
           Expanded(
-            child: Padding(
-              padding: EdgeInsets.all(widget.fullBleed ? 0 : 8),
-              child: Container(
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: g.bg,
-                  borderRadius: widget.fullBleed ? null : BorderRadius.circular(24),
-                  border: widget.fullBleed ? null : Border.all(color: g.border),
-                ),
-                child: MediaQuery.removePadding(
-                  context: context,
-                  removeTop: true,
-                  child: Column(
-                    children: [
-                      if (_planReadOnly && s.role != 'HQ_SUPER_ADMIN')
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: G.warning.withValues(alpha: .15),
-                            border: Border(bottom: BorderSide(color: G.warning.withValues(alpha: .35))),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.lock_outline, size: 15, color: G.warning),
-                              const SizedBox(width: 8),
-                              const Expanded(
-                                child: Text(
-                                  'Plan Expired — Read-Only Mode. Editing is closed until renewed.',
-                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: G.warning),
-                                ),
-                              ),
-                              if (_seatLimit > 0)
-                                Text(
-                                  '$_seatsUsed/$_seatLimit',
-                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: G.warning),
-                                ),
-                            ],
-                          ),
+            child: Container(
+              color: g.bg,
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: true,
+                child: Column(
+                  children: [
+                    if (returnSession != null)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: g.primary.withValues(alpha: .12),
+                          border: Border(bottom: BorderSide(color: g.primary.withValues(alpha: .3))),
                         ),
-                      Expanded(
-                        child: widget.flush
-                            ? widget.body
-                            : Padding(padding: EdgeInsets.fromLTRB(14, widget.fullBleed ? 8 : 14, 14, 8), child: widget.body),
+                        child: Row(
+                          children: [
+                            Icon(Icons.visibility_outlined, size: 15, color: g.primary),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Viewing as ${s.fullName.isNotEmpty ? s.fullName : s.role}',
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: g.primary),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => ref.read(authControllerProvider).exitImpersonation(),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text('Return to Admin', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: g.primary)),
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
-                  ),
+                    if (_planReadOnly && s.role != 'HQ_SUPER_ADMIN')
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: G.warning.withValues(alpha: .15),
+                          border: Border(bottom: BorderSide(color: G.warning.withValues(alpha: .35))),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.lock_outline, size: 15, color: G.warning),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'Plan Expired — Read-Only Mode. Editing is closed until renewed.',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: G.warning),
+                              ),
+                            ),
+                            if (_seatLimit > 0)
+                              Text(
+                                '$_seatsUsed/$_seatLimit',
+                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: G.warning),
+                              ),
+                          ],
+                        ),
+                      ),
+                    Expanded(child: widget.body),
+                  ],
                 ),
               ),
             ),
@@ -358,25 +383,62 @@ class _NotebookShellState extends ConsumerState<NotebookShell> {
         final roleLabel = switch (role) { 'TEACHER' => 'Teacher', 'STAFF' => 'Staff', 'PARENT' => 'Parent', _ => widget.roleBadge };
         final rel = m['parent_relation'];
 
-        Widget row(IconData icon, String label, String? value) => value == null || value.isEmpty
-            ? const SizedBox()
-            : Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(color: g.surface, borderRadius: BorderRadius.circular(16)),
-                  child: Row(children: [
-                    Icon(icon, size: 18, color: g.primary),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(label, style: TextStyle(fontSize: 11, color: g.muted)),
-                        Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        Future<void> editField(String label, String key, String current, TextInputType kb) async {
+          final c = TextEditingController(text: current);
+          final saved = await showDialog<String>(
+            context: ctx,
+            builder: (dCtx) => AlertDialog(
+              title: Text('Edit $label'),
+              content: TextField(
+                controller: c,
+                keyboardType: kb,
+                autofocus: true,
+                decoration: InputDecoration(hintText: label),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cancel')),
+                TextButton(onPressed: () => Navigator.pop(dCtx, c.text.trim()), child: const Text('Save')),
+              ],
+            ),
+          );
+          if (saved == null || saved.isEmpty || saved == current) return;
+          try {
+            await ref.read(apiProvider).patch('/me', {key: saved});
+            ref.invalidate(meProvider);
+            if (ctx.mounted) toast(ctx, '$label updated.');
+          } on ApiError catch (e) {
+            if (ctx.mounted) toast(ctx, e.message, error: true);
+          } catch (_) {
+            if (ctx.mounted) toast(ctx, 'Unable to update $label.', error: true);
+          }
+        }
+
+        Widget row(IconData icon, String label, String? value, {VoidCallback? onEdit}) =>
+            (value == null || value.isEmpty) && onEdit == null
+                ? const SizedBox()
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(color: g.surface, borderRadius: BorderRadius.circular(16)),
+                      child: Row(children: [
+                        Icon(icon, size: 18, color: g.primary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(label, style: TextStyle(fontSize: 11, color: g.muted)),
+                            Text((value == null || value.isEmpty) ? 'Not set' : value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                          ]),
+                        ),
+                        if (onEdit != null)
+                          IconButton(
+                            icon: Icon(Icons.edit_outlined, size: 18, color: g.primary),
+                            onPressed: onEdit,
+                            tooltip: 'Edit $label',
+                          ),
                       ]),
                     ),
-                  ]),
-                ),
-              );
+                  );
 
         return SafeArea(
           child: Padding(
@@ -398,13 +460,49 @@ class _NotebookShellState extends ConsumerState<NotebookShell> {
                 ),
                 const SizedBox(height: 16),
                 if (me.isLoading) const Padding(padding: EdgeInsets.only(bottom: 10), child: SkeletonLines(lines: 3)),
-                row(Icons.mail_outline, 'Email', user['email'] as String?),
-                row(Icons.call_outlined, 'Phone', user['phone'] as String?),
+                row(
+                  Icons.mail_outline,
+                  'Email',
+                  user['email'] as String?,
+                  onEdit: () => editField('Email', 'email', '${user['email'] ?? ''}', TextInputType.emailAddress),
+                ),
+                row(
+                  Icons.call_outlined,
+                  'Phone',
+                  user['phone'] as String?,
+                  onEdit: () => editField('Phone', 'phone', '${user['phone'] ?? ''}', TextInputType.phone),
+                ),
                 row(Icons.school_outlined, 'School', m['organization_name'] as String?),
                 row(Icons.location_on_outlined, 'Branch', m['branch_name'] as String?),
                 if (role == 'TEACHER' || role == 'STAFF') row(Icons.meeting_room_outlined, 'Assigned rooms', rooms.isEmpty ? null : rooms.join(', ')),
                 if (role == 'PARENT' && rel != null) row(Icons.family_restroom, 'Relation', '${'$rel'[0]}${'$rel'.substring(1).toLowerCase()}'),
-                const SizedBox(height: 8),
+                if (widget.onOpenAcademySettings != null) ...[
+                  const SizedBox(height: 4),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      widget.onOpenAcademySettings!();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: g.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: g.border),
+                      ),
+                      child: Row(children: [
+                        Icon(Icons.settings_outlined, size: 18, color: g.primary),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Text('Academy Settings', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                        ),
+                        Icon(Icons.chevron_right, size: 18, color: g.muted),
+                      ]),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
                 PillButton(
                   label: 'Sign out',
                   icon: Icons.logout,

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api.dart';
 import '../../../core/format.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme.dart';
+import '../../../widgets/celebration_modal.dart';
 import '../../../widgets/common.dart';
 import '../../../widgets/skeleton.dart';
 import '../admin_data.dart';
@@ -86,61 +88,59 @@ class _AdminBillingViewState extends ConsumerState<AdminBillingView> {
     }
   }
 
-  Future<void> _showCollectDialog(J inv, String studentLabel) async {
-    final balanceMinor = (inv['balance_minor'] as num?)?.toInt() ?? (inv['total_minor'] as num?)?.toInt() ?? 0;
-    final amtC = TextEditingController(text: '${(balanceMinor / 100).round()}');
-    String method = 'CASH';
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          title: const Text('Collect Payment'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('$studentLabel · Due ${fmtMoney(balanceMinor)}', style: const TextStyle(fontSize: 12)),
-              const SizedBox(height: 10),
-              TextField(
-                controller: amtC,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Amount (₹)'),
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: method,
-                items: const [
-                  DropdownMenuItem(value: 'CASH', child: Text('Cash')),
-                  DropdownMenuItem(value: 'UPI', child: Text('UPI')),
-                  DropdownMenuItem(value: 'BANK_TRANSFER', child: Text('Bank Transfer')),
-                  DropdownMenuItem(value: 'CARD', child: Text('Card')),
-                ],
-                onChanged: (v) => setS(() => method = v ?? 'CASH'),
-                decoration: const InputDecoration(labelText: 'Method'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Record')),
-          ],
-        ),
-      ),
-    );
-    if (ok != true) return;
-    final payMinor = ((int.tryParse(amtC.text.trim()) ?? 0) * 100);
-    if (payMinor <= 0) return;
+  /// Creates a per-student payment link, then notifies parents / opens WhatsApp / copies it.
+  Future<void> _paymentLink(J inv, String mode) async {
+    final sid = '${inv['student_id'] ?? ''}';
+    if (sid.isEmpty) return;
     try {
-      await ref.read(apiProvider).post('/billing/invoices/${inv['id']}/collect', {
-        'amount_minor': payMinor,
-        'method': method,
-      });
-      ref.invalidate(adminInvoicesProvider);
-      ref.invalidate(adminOverviewProvider);
-      if (mounted) toast(context, 'Recorded payment.');
+      final res = await ref
+          .read(apiProvider)
+          .post('/billing/students/$sid/payment-link', {'send_notification': mode == 'notify'});
+      if (!mounted) return;
+      final url = '${res['url']}';
+      final text = '${res['share_text']}';
+      switch (mode) {
+        case 'notify':
+          toast(context, (res['outstanding_minor'] ?? 0) > 0
+              ? 'Payment link sent to ${res['student_name']}\'s parents.'
+              : 'No fees are due for ${res['student_name']}.');
+        case 'whatsapp':
+          final students = ref.read(adminStudentsProvider).maybeWhen(data: (d) => d, orElse: () => <J>[]);
+          final st = students.where((x) => '${x['id']}' == sid).firstOrNull;
+          final parents = st != null ? asList(st['parents']) : <J>[];
+          await showSharePaymentLinkSheet(
+            context,
+            invoice: inv,
+            studentName: '${res['student_name'] ?? inv['student_name'] ?? 'Student'}',
+            parents: parents,
+            schoolName: ref.read(authStateProvider).session?.orgName ?? 'Play School',
+            customMessage: text,
+          );
+        default:
+          await Clipboard.setData(ClipboardData(text: url));
+          if (mounted) toast(context, 'Payment link copied.');
+      }
     } on ApiError catch (e) {
       if (mounted) toast(context, e.message, error: true);
+    }
+  }
+
+  Future<void> _showCollectDialog(J inv, String studentLabel) async {
+    final sid = '${inv['student_id'] ?? ''}';
+    final students = ref.read(adminStudentsProvider).maybeWhen(data: (d) => d, orElse: () => <J>[]);
+    final st = students.where((x) => '${x['id']}' == sid).firstOrNull;
+    final parents = st != null ? asList(st['parents']) : <J>[];
+    final ok = await showCollectFeeSheet(
+      context,
+      api: ref.read(apiProvider),
+      invoice: inv,
+      studentNameOverride: studentLabel,
+      parents: parents,
+      schoolName: ref.read(authStateProvider).session?.orgName ?? 'Play School',
+    );
+    if (ok) {
+      ref.invalidate(adminInvoicesProvider);
+      ref.invalidate(adminOverviewProvider);
     }
   }
 
@@ -193,7 +193,19 @@ class _AdminBillingViewState extends ConsumerState<AdminBillingView> {
       onRetry: () => ref.invalidate(adminInvoicesProvider),
       builder: (all) {
         final dues = all.where((inv) => '${inv['status'] ?? ''}'.toUpperCase() != 'PAID').toList();
-        final history = all.where((inv) => '${inv['status'] ?? ''}'.toUpperCase() == 'PAID').toList();
+        String paidDateOf(J inv) {
+          final payments = asList(inv['payments']);
+          final pDate = payments.isNotEmpty ? (payments.first['created_at'] ?? payments.first['paid_at']) : null;
+          return '${inv['paid_at'] ?? pDate ?? inv['updated_at'] ?? inv['due_date'] ?? ''}';
+        }
+        String payModeLabel(J inv) {
+          final payments = asList(inv['payments']);
+          final raw = '${inv['payment_method'] ?? inv['method'] ?? (payments.isNotEmpty ? (payments.first['method'] ?? payments.first['provider'] ?? '') : '')}'.toUpperCase();
+          if (raw.isEmpty || raw == 'CASH') return raw == 'CASH' ? 'Cash' : 'Paid';
+          return 'Online ($raw)';
+        }
+        final history = all.where((inv) => '${inv['status'] ?? ''}'.toUpperCase() == 'PAID').toList()
+          ..sort((a, b) => paidDateOf(b).compareTo(paidDateOf(a)));
         final totalDueMinor = dues.fold<int>(
           0,
           (sum, inv) => sum + ((inv['balance_minor'] as num?)?.toInt() ?? (inv['total_minor'] as num?)?.toInt() ?? 0),
@@ -353,7 +365,12 @@ class _AdminBillingViewState extends ConsumerState<AdminBillingView> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(student, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                                  Text('Due ${fmtDate(inv['due_date'])} · Total ${fmtMoney(totalMinor)}', style: TextStyle(fontSize: 11, color: g.muted)),
+                                  Text(
+                                    isPaid
+                                        ? 'Paid ${fmtDate(paidDateOf(inv))} · ${payModeLabel(inv)}'
+                                        : 'Due ${fmtDate(inv['due_date'])}',
+                                    style: TextStyle(fontSize: 11.5, color: g.muted),
+                                  ),
                                 ],
                               ),
                             ),
@@ -361,6 +378,24 @@ class _AdminBillingViewState extends ConsumerState<AdminBillingView> {
                               fmtMoney(isPaid ? totalMinor : dueMinor),
                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                             ),
+                            if (isPaid)
+                              IconButton(
+                                icon: Icon(Icons.share_outlined, size: 18, color: g.primary),
+                                tooltip: 'Share receipt with parents',
+                                onPressed: () {
+                                  final sid = '${inv['student_id'] ?? ''}';
+                                  final st = students.where((x) => '${x['id']}' == sid).firstOrNull;
+                                  showSharePaymentLinkSheet(
+                                    context,
+                                    invoice: inv,
+                                    studentName: student,
+                                    parents: st != null ? asList(st['parents']) : <J>[],
+                                    schoolName: ref.read(authStateProvider).session?.orgName ?? 'Play School',
+                                    isReceipt: true,
+                                    paidMinor: totalMinor,
+                                  );
+                                },
+                              ),
                           ],
                         ),
                         if (!isPaid) ...[
@@ -372,6 +407,28 @@ class _AdminBillingViewState extends ConsumerState<AdminBillingView> {
                                 icon: const Icon(Icons.edit_outlined, size: 14),
                                 label: const Text('Edit / Discount', style: TextStyle(fontSize: 11)),
                                 style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+                              ),
+                              const SizedBox(width: 8),
+                              PopupMenuButton<String>(
+                                tooltip: 'Payment link',
+                                onSelected: (m) => _paymentLink(inv, m),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(value: 'notify', child: Text('Send link to parents')),
+                                  PopupMenuItem(value: 'whatsapp', child: Text('Share on WhatsApp')),
+                                  PopupMenuItem(value: 'copy', child: Text('Copy link')),
+                                ],
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                  decoration: BoxDecoration(
+                                    border: Border.all(color: g.border),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Icon(Icons.link, size: 14, color: g.primary),
+                                    const SizedBox(width: 4),
+                                    const Text('Pay link', style: TextStyle(fontSize: 11)),
+                                  ]),
+                                ),
                               ),
                               const SizedBox(width: 8),
                               PillButton(

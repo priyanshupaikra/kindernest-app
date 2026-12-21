@@ -12,24 +12,104 @@ Future<String?> openCashfreeCheckout(
   required String paymentSessionId,
   required String mode,
 }) async {
-  return Navigator.of(context).push<String?>(
+  final res = await Navigator.of(context).push<String?>(
     MaterialPageRoute(
       fullscreenDialog: true,
       builder: (_) => _CashfreeCheckoutPage(paymentSessionId: paymentSessionId, mode: mode),
     ),
   );
+  if (res == null) return null; // success
+  return res.startsWith('error:') ? res.substring(6) : res;
 }
 
-class _CashfreeCheckoutPage extends StatefulWidget {
+/// Razorpay Standard Checkout in a WebView. Returns the success payload
+/// (`razorpay_order_id`, `razorpay_payment_id`, `razorpay_signature`) or an error message.
+Future<({String? error, Map<String, dynamic>? data})> openRazorpayCheckout(
+  BuildContext context, {
+  required String keyId,
+  required String orderId,
+  required int amountMinor,
+  required String currency,
+  required String name,
+  required String description,
+}) async {
+  final html = '''
+<!DOCTYPE html><html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;background:#fff}</style>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+</head><body><script>
+function send(m){ Result.postMessage(m); }
+window.addEventListener('load', function(){
+  if (!window.Razorpay) { send('error:Unable to load Razorpay Checkout. Check your internet connection.'); return; }
+  var rzp = new Razorpay({
+    key: ${jsonEncode(keyId)},
+    amount: $amountMinor,
+    currency: ${jsonEncode(currency)},
+    name: ${jsonEncode(name)},
+    description: ${jsonEncode(description)},
+    order_id: ${jsonEncode(orderId)},
+    theme: { color: '#7c3aed' },
+    handler: function(r){ send('ok:' + JSON.stringify(r)); },
+    modal: { ondismiss: function(){ send('error:Payment cancelled.'); } }
+  });
+  rzp.on('payment.failed', function(r){ send('error:' + ((r && r.error && r.error.description) || 'Payment failed.')); });
+  rzp.open();
+});
+</script></body></html>''';
+  final res = await Navigator.of(context).push<String?>(
+    MaterialPageRoute(fullscreenDialog: true, builder: (_) => _CheckoutPage(html: html, baseUrl: 'https://checkout.razorpay.com')),
+  );
+  if (res == null) return (error: 'Payment cancelled.', data: null);
+  if (res.startsWith('ok:')) {
+    try {
+      return (error: null, data: Map<String, dynamic>.from(jsonDecode(res.substring(3))));
+    } catch (_) {
+      return (error: 'Could not read the payment response.', data: null);
+    }
+  }
+  return (error: res.startsWith('error:') ? res.substring(6) : res, data: null);
+}
+
+class _CashfreeCheckoutPage extends StatelessWidget {
   const _CashfreeCheckoutPage({required this.paymentSessionId, required this.mode});
   final String paymentSessionId;
   final String mode;
 
   @override
-  State<_CashfreeCheckoutPage> createState() => _CashfreeCheckoutPageState();
+  Widget build(BuildContext context) {
+    final m = mode == 'production' ? 'production' : 'sandbox';
+    final html = '''
+<!DOCTYPE html><html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;font-family:sans-serif;background:#fff}</style>
+<script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
+</head><body><script>
+function send(m){ Result.postMessage(m); }
+window.addEventListener('load', function(){
+  if (!window.Cashfree) { send('error:Unable to load Cashfree Checkout. Check your internet connection.'); return; }
+  var cf = Cashfree({ mode: ${jsonEncode(m)} });
+  cf.checkout({ paymentSessionId: ${jsonEncode(paymentSessionId)}, redirectTarget: '_modal' })
+    .then(function(r){
+      if (r && r.error) send('error:' + (r.error.message || 'Cashfree payment failed or was cancelled.'));
+      else send('ok');
+    })
+    .catch(function(e){ send('error:' + ((e && e.message) || 'Cashfree payment failed.')); });
+});
+</script></body></html>''';
+    return _CheckoutPage(html: html, baseUrl: 'https://sdk.cashfree.com');
+  }
 }
 
-class _CashfreeCheckoutPageState extends State<_CashfreeCheckoutPage> {
+class _CheckoutPage extends StatefulWidget {
+  const _CheckoutPage({required this.html, required this.baseUrl});
+  final String html, baseUrl;
+
+  @override
+  State<_CheckoutPage> createState() => _CheckoutPageState();
+}
+
+class _CheckoutPageState extends State<_CheckoutPage> {
   late final WebViewController _controller;
   bool _loading = true;
   bool _done = false;
@@ -43,39 +123,19 @@ class _CashfreeCheckoutPageState extends State<_CashfreeCheckoutPage> {
   @override
   void initState() {
     super.initState();
-    final mode = widget.mode == 'production' ? 'production' : 'sandbox';
-    final html = '''
-<!DOCTYPE html><html><head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>body{margin:0;font-family:sans-serif;background:#fff}</style>
-<script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
-</head><body><script>
-function send(m){ Result.postMessage(m); }
-window.addEventListener('load', function(){
-  if (!window.Cashfree) { send('error:Unable to load Cashfree Checkout. Check your internet connection.'); return; }
-  var cf = Cashfree({ mode: ${jsonEncode(mode)} });
-  cf.checkout({ paymentSessionId: ${jsonEncode(widget.paymentSessionId)}, redirectTarget: '_modal' })
-    .then(function(r){
-      if (r && r.error) send('error:' + (r.error.message || 'Cashfree payment failed or was cancelled.'));
-      else send('ok');
-    })
-    .catch(function(e){ send('error:' + ((e && e.message) || 'Cashfree payment failed.')); });
-});
-</script></body></html>''';
-
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.white)
       ..addJavaScriptChannel('Result', onMessageReceived: (m) {
         final v = m.message;
-        _finish(v == 'ok' ? null : (v.startsWith('error:') ? v.substring(6) : v));
+        _finish(v == 'ok' ? null : v);
       })
       ..setNavigationDelegate(NavigationDelegate(
         onPageFinished: (_) {
           if (mounted) setState(() => _loading = false);
         },
       ))
-      ..loadHtmlString(html, baseUrl: 'https://sdk.cashfree.com');
+      ..loadHtmlString(widget.html, baseUrl: widget.baseUrl);
   }
 
   @override

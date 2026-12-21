@@ -57,23 +57,61 @@ class SkBox extends StatelessWidget {
       );
 }
 
-/// Banner + stacked card placeholders.
+/// Header + stacked card placeholders.
 class SkeletonList extends StatelessWidget {
-  const SkeletonList({super.key, this.count = 4, this.banner = true});
+  const SkeletonList({super.key, this.count = 5, this.banner = true});
   final int count;
   final bool banner;
   @override
   Widget build(BuildContext context) {
     return Shimmer(
-      child: ListView(physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero, children: [
-        if (banner) ...[const SkBox(height: 56, radius: 20), const SizedBox(height: 14)],
+      child: ListView(physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.all(16), children: [
+        if (banner) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: const [
+              SkBox(width: 140, height: 24, radius: 8),
+              SkBox(width: 108, height: 34, radius: 999),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
         for (var i = 0; i < count; i++) ...[
-          const SkBox(height: 92, radius: 20),
-          const SizedBox(height: 12),
+          const SkBox(height: 76, radius: 20),
+          const SizedBox(height: 10),
         ],
       ]),
     );
   }
+}
+
+/// Matches the Admin Overview layout (2-col row + Pending Dues + summary cards).
+class SkeletonOverview extends StatelessWidget {
+  const SkeletonOverview({super.key});
+  @override
+  Widget build(BuildContext context) => Shimmer(
+        child: ListView(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          children: [
+            Row(
+              children: const [
+                Expanded(child: SkBox(height: 104, radius: 22)),
+                SizedBox(width: 12),
+                Expanded(child: SkBox(height: 104, radius: 22)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const SkBox(height: 104, radius: 22),
+            const SizedBox(height: 16),
+            const SkBox(height: 96, radius: 22),
+            const SizedBox(height: 16),
+            const SkBox(height: 140, radius: 22),
+            const SizedBox(height: 16),
+            const SkBox(height: 120, radius: 22),
+          ],
+        ),
+      );
 }
 
 /// Small inline block of text-line placeholders (replaces thin progress bars).
@@ -112,7 +150,7 @@ class SkeletonRows extends StatelessWidget {
   final int count;
   @override
   Widget build(BuildContext context) => Shimmer(
-        child: ListView(physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.all(8), children: [
+        child: ListView(physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10), children: [
           for (var i = 0; i < count; i++)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -138,9 +176,9 @@ class SkeletonGrid extends StatelessWidget {
         child: GridView.count(
           physics: const NeverScrollableScrollPhysics(),
           crossAxisCount: 2,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          padding: EdgeInsets.zero,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          padding: const EdgeInsets.all(16),
           children: [for (var i = 0; i < 6; i++) const SkBox(radius: 16, height: 150)],
         ),
       );

@@ -1,6 +1,10 @@
 import 'skeleton.dart';
+import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:gal/gal.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import '../core/theme.dart';
 
@@ -21,63 +25,26 @@ class GalleryItem {
   final String? photoUrl, videoUrl, caption, author, audience, dateLabel;
 }
 
-/// Port of the web MediaMasonryGallery: title/subtitle, All/Photos/Videos pills, Upload,
-/// two-column masonry grids with caption + author · date, and a lightbox with
-/// prev/next, counter, swipe and an inline video player.
-class MediaGallery extends StatefulWidget {
-  const MediaGallery({
-    super.key,
-    required this.items,
-    this.title = 'Photos & Videos',
-    this.subtitle,
-    this.emptyMessage = 'No photos or videos shared yet.',
-    this.query = '',
-    this.onUpload,
-    this.uploading = false,
-  });
+/// Two-column masonry gallery grid for photos and videos with lightbox tap.
+class MediaGalleryGrid extends StatelessWidget {
+  const MediaGalleryGrid({super.key, required this.items});
   final List<GalleryItem> items;
-  final String title, emptyMessage, query;
-  final String? subtitle;
-  final VoidCallback? onUpload;
-  final bool uploading;
 
   @override
-  State<MediaGallery> createState() => _MediaGalleryState();
-}
-
-class _MediaGalleryState extends State<MediaGallery> {
-  String _filter = 'ALL';
-
-  bool _match(GalleryItem i) {
-    final q = widget.query.trim().toLowerCase();
-    if (q.isEmpty) return true;
-    return (i.caption ?? '').toLowerCase().contains(q) || (i.author ?? '').toLowerCase().contains(q) || (i.audience ?? '').toLowerCase().contains(q);
-  }
-
-  void _open(List<GalleryItem> list, int index) {
-    showGeneralDialog(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: .85),
-      barrierDismissible: true,
-      barrierLabel: 'Close',
-      pageBuilder: (_, __, ___) => _Lightbox(list: list, start: index),
-    );
-  }
-
-  Widget _grid(List<GalleryItem> list) {
+  Widget build(BuildContext context) {
     final g = context.g;
     final cols = [<int>[], <int>[]];
-    for (var i = 0; i < list.length; i++) {
+    for (var i = 0; i < items.length; i++) {
       cols[i % 2].add(i);
     }
     Widget tile(int idx) {
-      final it = list[idx];
+      final it = items[idx];
       final isVideo = it.videoUrl != null;
       return Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           GestureDetector(
-            onTap: () => _open(list, idx),
+            onTap: () => showMediaViewer(context, items, idx),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(16),
               child: Container(
@@ -102,28 +69,18 @@ class _MediaGalleryState extends State<MediaGallery> {
                           ),
                         ]),
                       )
-                    : CachedNetworkImage(
-                        imageUrl: it.photoUrl!,
-                        width: double.infinity,
-                        fit: BoxFit.fitWidth,
-                        placeholder: (_, __) => const AspectRatio(aspectRatio: 1, child: Shimmer(child: SkBox(radius: 0, height: 150))),
-                        errorWidget: (_, __, ___) => const AspectRatio(aspectRatio: 1, child: Icon(Icons.broken_image_outlined)),
+                    : ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 160),
+                        child: CachedNetworkImage(
+                          imageUrl: it.photoUrl!,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => const AspectRatio(aspectRatio: 1, child: Shimmer(child: SkBox(radius: 0, height: 140))),
+                          errorWidget: (_, __, ___) => const AspectRatio(aspectRatio: 1, child: Icon(Icons.broken_image_outlined)),
+                        ),
                       ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 6, left: 4),
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if ((it.caption ?? '').isNotEmpty) Text(it.caption!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
-                  if (it.author != null || it.dateLabel != null)
-                    Text([it.author, it.dateLabel].whereType<String>().where((s) => s.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: g.muted)),
-                ]),
-              ),
-              GestureDetector(onTap: () => _open(list, idx), child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.more_horiz, size: 16, color: g.muted))),
-            ]),
           ),
         ]),
       );
@@ -136,6 +93,44 @@ class _MediaGalleryState extends State<MediaGallery> {
       ],
     ]);
   }
+}
+
+/// Port of the web MediaMasonryGallery: title/subtitle, All/Photos/Videos pills, Upload,
+/// two-column masonry grids with caption + author · date, and a lightbox with
+/// prev/next, counter, swipe and an inline video player.
+class MediaGallery extends StatefulWidget {
+  const MediaGallery({
+    super.key,
+    required this.items,
+    this.title = 'Photos & Videos',
+    this.subtitle,
+    this.emptyMessage = 'No photos or videos shared yet.',
+    this.query = '',
+    this.headerExtra,
+    this.onUpload,
+    this.uploading = false,
+  });
+  final List<GalleryItem> items;
+  final String title, emptyMessage, query;
+  final String? subtitle;
+  final Widget? headerExtra;
+  final VoidCallback? onUpload;
+  final bool uploading;
+
+  @override
+  State<MediaGallery> createState() => _MediaGalleryState();
+}
+
+class _MediaGalleryState extends State<MediaGallery> {
+  String _filter = 'ALL';
+
+  bool _match(GalleryItem i) {
+    final q = widget.query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return (i.caption ?? '').toLowerCase().contains(q) || (i.author ?? '').toLowerCase().contains(q) || (i.audience ?? '').toLowerCase().contains(q);
+  }
+
+  Widget _grid(List<GalleryItem> list) => MediaGalleryGrid(items: list);
 
   Widget _empty(IconData icon, String text) {
     final g = context.g;
@@ -186,9 +181,12 @@ class _MediaGalleryState extends State<MediaGallery> {
           ),
         );
 
-    return ListView(children: [
-      Text(widget.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w400)),
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+      Text(widget.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
       if (widget.subtitle != null) Text(widget.subtitle!, style: TextStyle(fontSize: 12, color: g.muted)),
+      if (widget.headerExtra != null) ...[const SizedBox(height: 10), widget.headerExtra!],
       const SizedBox(height: 12),
       Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         pill('ALL', 'All ($total)', Icons.photo_library_outlined),
@@ -236,8 +234,16 @@ class _Lightbox extends StatefulWidget {
 }
 
 class _LightboxState extends State<_Lightbox> {
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   late int _i = widget.start;
   VideoPlayerController? _vc;
+  bool _downloading = false;
+  bool _sharing = false;
+
+  void _notify(String msg) {
+    _messengerKey.currentState?.hideCurrentSnackBar();
+    _messengerKey.currentState?.showSnackBar(SnackBar(content: Text(msg)));
+  }
 
   @override
   void initState() {
@@ -274,17 +280,95 @@ class _LightboxState extends State<_Lightbox> {
     _prepare();
   }
 
+  Future<({String path, bool isVideo, String? caption})?> _downloadToTemp() async {
+    final it = widget.list[_i];
+    final isVideo = it.videoUrl != null;
+    final url = it.videoUrl ?? it.photoUrl;
+    if (url == null || url.isEmpty) return null;
+
+    final uri = Uri.parse(url);
+    final pathLower = uri.path.toLowerCase();
+    final ext = isVideo
+        ? (pathLower.endsWith('.mov') ? '.mov' : '.mp4')
+        : (pathLower.endsWith('.png')
+            ? '.png'
+            : pathLower.endsWith('.webp')
+                ? '.webp'
+                : '.jpg');
+    final tmpPath = '${Directory.systemTemp.path}/xorbay_${DateTime.now().millisecondsSinceEpoch}$ext';
+    await Dio().download(url, tmpPath);
+    return (path: tmpPath, isVideo: isVideo, caption: it.caption);
+  }
+
+  Future<void> _downloadCurrent() async {
+    if (_downloading) return;
+    setState(() => _downloading = true);
+    String? tmpPath;
+    try {
+      final res = await _downloadToTemp();
+      if (res == null) return;
+      tmpPath = res.path;
+      if (res.isVideo) {
+        await Gal.putVideo(tmpPath);
+      } else {
+        await Gal.putImage(tmpPath);
+      }
+      if (mounted) _notify(res.isVideo ? 'Video saved to gallery' : 'Photo saved to gallery');
+    } catch (e) {
+      if (mounted) _notify('Download failed: $e');
+    } finally {
+      if (tmpPath != null) {
+        try {
+          final f = File(tmpPath);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
+
+  Future<void> _shareCurrent() async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    String? tmpPath;
+    try {
+      final res = await _downloadToTemp();
+      if (res == null) return;
+      tmpPath = res.path;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(tmpPath)],
+          text: (res.caption ?? '').isNotEmpty ? res.caption : null,
+        ),
+      );
+    } catch (e) {
+      if (mounted) _notify('Share failed: $e');
+    } finally {
+      if (tmpPath != null) {
+        try {
+          final f = File(tmpPath);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final g = context.g;
     final it = widget.list[_i];
     final n = widget.list.length;
     final vc = _vc;
-    return SafeArea(
-      child: Center(
-        child: Material(
-          color: Colors.transparent,
-          child: GestureDetector(
+    return ScaffoldMessenger(
+      key: _messengerKey,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Center(
+            child: Material(
+              color: Colors.transparent,
+              child: GestureDetector(
             onHorizontalDragEnd: (d) {
               final v = d.primaryVelocity ?? 0;
               if (v < -200) _go(1);
@@ -331,7 +415,45 @@ class _LightboxState extends State<_Lightbox> {
                         ),
                       ),
                     ],
-                    Positioned(right: 12, top: 12, child: _RoundBtn(Icons.close, () => Navigator.pop(context), size: 36)),
+                    Positioned(
+                      right: 12,
+                      top: 12,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _sharing ? null : _shareCurrent,
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(color: Colors.black.withValues(alpha: .6), shape: BoxShape.circle),
+                            child: _sharing
+                                ? const Padding(
+                                    padding: EdgeInsets.all(9),
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Icon(Icons.share_rounded, size: 19, color: Colors.white),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _downloading ? null : _downloadCurrent,
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(color: Colors.black.withValues(alpha: .6), shape: BoxShape.circle),
+                            child: _downloading
+                                ? const Padding(
+                                    padding: EdgeInsets.all(9),
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Icon(Icons.download_rounded, size: 20, color: Colors.white),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _RoundBtn(Icons.close, () => Navigator.pop(context), size: 36),
+                      ]),
+                    ),
                   ]),
                 ),
                 if ((it.caption ?? '').isNotEmpty || it.author != null || it.audience != null)
@@ -358,6 +480,8 @@ class _LightboxState extends State<_Lightbox> {
             ),
           ),
         ),
+      ),
+    ),
       ),
     );
   }

@@ -116,6 +116,14 @@ class Api {
     }
   }
 
+  Future<dynamic> put(String path, [Object? body]) async {
+    try {
+      return (await dio.put(path, data: body)).data;
+    } on DioException catch (e) {
+      throw _map(e);
+    }
+  }
+
   Future<dynamic> patch(String path, [Object? body]) async {
     try {
       return (await dio.patch(path, data: body)).data;

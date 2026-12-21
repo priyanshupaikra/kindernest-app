@@ -21,15 +21,15 @@ class G extends ThemeExtension<G> {
   final bool dark;
 
   static const light = G(
-    bg: Color(0xFFFFFFFF),
-    surface: Color(0xFFF5F3FF),
-    surfaceAlt: Color(0xFFFAF9FF),
+    bg: Color(0xFFFFF7EC),
+    surface: Color(0xFFF8EFDD),
+    surfaceAlt: Color(0xFFFFFFFF),
     elevated: Color(0xFFFFFFFF),
-    border: Color(0xFFE4DDFA),
-    text: Color(0xFF1F1F1F),
-    muted: Color(0xFF4B475C),
-    primary: Color(0xFF7C3AED),
-    hover: Color(0xFFEDE9FE),
+    border: Color(0xFFE9DFC8),
+    text: Color(0xFF2A2150),
+    muted: Color(0xFF5B5675),
+    primary: Color(0xFF5B21B6),
+    hover: Color(0xFFEDE3FF),
     dark: false,
   );
   static const darkTheme = G(
@@ -53,7 +53,7 @@ class G extends ThemeExtension<G> {
   static const pillGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF7C3AED), Color(0xFF6D28D9), Color(0xFF5B21B6)],
+    colors: [Color(0xFF5B21B6), Color(0xFF5B21B6), Color(0xFF4C1D95)],
   );
 
   LinearGradient get heroGradient => dark
@@ -86,9 +86,9 @@ class G extends ThemeExtension<G> {
 
   List<BoxShadow> get cardShadow => [
         BoxShadow(
-          color: dark ? const Color(0x73000000) : const Color(0x0D7C3AED),
-          blurRadius: dark ? 24 : 20,
-          offset: const Offset(0, 4),
+          color: dark ? const Color(0x73000000) : const Color(0xFFE9DFC8),
+          blurRadius: dark ? 24 : 0,
+          offset: dark ? const Offset(0, 4) : const Offset(0, 3),
         ),
       ];
 
@@ -108,7 +108,7 @@ ThemeData buildTheme(bool dark) {
     useMaterial3: true,
     brightness: dark ? Brightness.dark : Brightness.light,
     colorScheme: ColorScheme.fromSeed(
-      seedColor: const Color(0xFF7C3AED),
+      seedColor: const Color(0xFF5B21B6),
       brightness: dark ? Brightness.dark : Brightness.light,
       primary: g.primary,
       surface: g.bg,
@@ -119,14 +119,15 @@ ThemeData buildTheme(bool dark) {
     extensions: [g],
     textTheme: ThemeData(brightness: dark ? Brightness.dark : Brightness.light)
         .textTheme
-        .apply(bodyColor: g.text, displayColor: g.text),
+        .apply(fontFamily: 'Nunito', bodyColor: g.text, displayColor: g.text),
+    primaryTextTheme: ThemeData(brightness: dark ? Brightness.dark : Brightness.light).primaryTextTheme.apply(fontFamily: 'Nunito'),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: g.surfaceAlt,
       hintStyle: TextStyle(color: g.muted),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: g.border)),
+          borderRadius: BorderRadius.circular(18), borderSide: BorderSide(color: g.border)),
       enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: g.border)),
       focusedBorder: OutlineInputBorder(

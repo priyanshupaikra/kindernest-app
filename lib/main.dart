@@ -16,11 +16,38 @@ class XorbayApp extends ConsumerStatefulWidget {
   ConsumerState<XorbayApp> createState() => _XorbayAppState();
 }
 
-class _XorbayAppState extends ConsumerState<XorbayApp> {
+class _XorbayAppState extends ConsumerState<XorbayApp> with WidgetsBindingObserver {
+  late final AuthState _auth = ref.read(authStateProvider);
+
+  void _syncRealtime() {
+    final rt = ref.read(realtimeProvider);
+    if (_auth.session != null) {
+      rt.start();
+    } else {
+      rt.stop();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _auth.addListener(_syncRealtime);
     ref.read(authControllerProvider).restore();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _auth.removeListener(_syncRealtime);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _auth.session != null) {
+      ref.read(realtimeProvider).reconnectNow();
+    }
   }
 
   @override

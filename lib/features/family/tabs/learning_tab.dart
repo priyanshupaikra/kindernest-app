@@ -1,93 +1,129 @@
 import '../../../widgets/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/format.dart';
 import '../../../core/theme.dart';
 import '../../../widgets/common.dart';
 import '../family_data.dart';
 
-class LearningTab extends ConsumerWidget {
+class LearningTab extends ConsumerStatefulWidget {
   const LearningTab({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LearningTab> createState() => _LearningTabState();
+}
+
+class _LearningTabState extends ConsumerState<LearningTab> {
+  static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  late String _day;
+
+  @override
+  void initState() {
+    super.initState();
+    final wd = DateTime.now().weekday; // 1=Mon..7=Sun
+    _day = wd >= 1 && wd <= 6 ? _days[wd - 1] : 'Mon';
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final g = context.g;
     final menu = ref.watch(menuProvider);
-    final learn = ref.watch(learningProvider);
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(menuProvider);
-        ref.invalidate(learningProvider);
       },
-      child: ListView(children: [
-        const HeroBanner(compact: true, title: 'Menu & Weekly Plan'),
-        const SizedBox(height: 14),
-        menu.when(
-          loading: () => const SkeletonLines(),
-          error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(menuProvider)),
-          data: (d) {
-            final m = d['menu'] is Map ? Map<String, dynamic>.from(d['menu']) : <String, dynamic>{};
-            final allergens = {
-              for (final a in asList(d['child_allergens'])) ...List<String>.from((a['allergens'] as List?) ?? const [])
-            };
-            return GCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text("Today's Menu", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          menu.when(
+            loading: () => const SkeletonLines(),
+            error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(menuProvider)),
+            data: (d) {
+              final allMenus = asList(d['menus']);
+              final dayMenus = allMenus.where((m) => '${m['day'] ?? 'Mon'}' == _day).toList();
+              final allergens = {
+                for (final a in asList(d['child_allergens'])) ...List<String>.from((a['allergens'] as List?) ?? const [])
+              };
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('School Weekly Menu', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                 if (allergens.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Wrap(spacing: 6, runSpacing: 6, children: [for (final a in allergens) AllergyBadge(a)]),
                 ],
                 const SizedBox(height: 10),
-                for (final k in const ['breakfast', 'lunch', 'snack'])
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: g.surface, borderRadius: BorderRadius.circular(16)),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${k[0].toUpperCase()}${k.substring(1)}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: g.primary)),
-                      const SizedBox(height: 2),
-                      Text(((m[k] as List?) ?? const []).isEmpty ? 'Not published' : ((m[k] as List).map((e) => e is Map ? e['name'] ?? e['title'] ?? '$e' : '$e')).join(', '), style: const TextStyle(fontSize: 13)),
-                    ]),
-                  ),
-              ]),
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-        GCard(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Learning This Week', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            learn.when(
-              loading: () => const SkeletonLines(),
-              error: (e, _) => ErrorView(error: e),
-              data: (l) => l.isEmpty
-                  ? Text('No milestones logged yet.', style: TextStyle(fontSize: 12, color: g.muted))
-                  : Column(children: [
-                      for (final it in l)
-                        Container(
-                          width: double.infinity,
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(color: g.surface, borderRadius: BorderRadius.circular(16)),
-                          child: Row(children: [
-                            const Icon(Icons.emoji_events_outlined, color: G.warning),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text('${(it['data'] is Map ? it['data']['title'] : null) ?? 'Milestone'}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                                Text('${(it['data'] is Map ? it['data']['domain'] : null) ?? ''}  ${fmtDate(it['occurredAt'])}', style: TextStyle(fontSize: 11, color: g.muted)),
-                              ]),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: _days.map((day) {
+                      final active = _day == day;
+                      final count = allMenus.where((m) => '${m['day'] ?? 'Mon'}' == day).length;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => setState(() => _day = day),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              gradient: active ? G.pillGradient : null,
+                              color: active ? null : g.surfaceAlt,
+                              border: active ? null : Border.all(color: g.border),
                             ),
-                          ]),
+                            child: Text(
+                              count > 0 ? '$day $count' : day,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: active ? Colors.white : g.text,
+                              ),
+                            ),
+                          ),
                         ),
-                    ]),
-            ),
-          ]),
-        ),
-      ]),
+                      );
+                    }).toList(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (dayMenus.isEmpty)
+                  EmptyCard(
+                    icon: Icons.restaurant_menu_outlined,
+                    title: 'No school menu for $_day',
+                    subtitle: 'Meals published by the school for $_day will appear here.',
+                  )
+                else
+                  for (final m in dayMenus)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: GCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text('${m['meal'] ?? 'Meal'}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                ),
+                                if ('${m['allergen'] ?? ''}'.trim().isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(color: G.warning.withValues(alpha: .14), borderRadius: BorderRadius.circular(999)),
+                                    child: Text(
+                                      'Allergen: ${m['allergen']}',
+                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: G.warning),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text('${m['items'] ?? ''}', style: TextStyle(fontSize: 13, color: g.muted)),
+                          ],
+                        ),
+                      ),
+                    ),
+              ]);
+            },
+          ),
+        ],
+      ),
     );
   }
 }

@@ -6,6 +6,7 @@ import '../../../core/providers.dart';
 import '../../../core/theme.dart';
 import '../../../widgets/common.dart';
 import '../family_data.dart';
+import '../family_style.dart';
 
 class PickupsTab extends ConsumerStatefulWidget {
   const PickupsTab({super.key, required this.child});
@@ -15,17 +16,6 @@ class PickupsTab extends ConsumerStatefulWidget {
 }
 
 class _PickupsTabState extends ConsumerState<PickupsTab> {
-  String? _pin;
-
-  Future<void> _code(String sid) async {
-    try {
-      final r = await ref.read(apiProvider).get('/family/students/$sid/checkin-code');
-      setState(() => _pin = '${r['pin']}');
-    } on ApiError catch (e) {
-      if (mounted) toast(context, e.message, error: true);
-    }
-  }
-
   Future<void> _remove(String sid, String id) async {
     try {
       await ref.read(apiProvider).delete('/family/students/$sid/pickups/$id');
@@ -93,65 +83,52 @@ class _PickupsTabState extends ConsumerState<PickupsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final g = context.g;
     final sid = widget.child?['student_id'] as String?;
     if (sid == null) return const EmptyCard(icon: Icons.child_care, title: 'No linked child');
     final pk = ref.watch(pickupsProvider(sid));
-    return ListView(children: [
-      HeroBanner(
-        compact: true,
-        title: 'Pickups',
-        subtitle: 'Only approved people can collect your child',
-        trailing: PillButton(label: 'Add Pickup', icon: Icons.person_add_alt, small: true, onTap: () => _add(sid)),
-      ),
-      const SizedBox(height: 14),
-      GCard(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Check-In Code', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          if (_pin != null)
-            Center(child: Text(_pin!, style: TextStyle(fontSize: 34, letterSpacing: 8, fontWeight: FontWeight.w700, fontFamily: 'monospace', color: g.primary)))
-          else
-            Text('Reveal your one-time code to show at the front desk (valid 5 minutes).', style: TextStyle(fontSize: 12, color: g.muted)),
-          const SizedBox(height: 10),
-          PillButton(label: _pin == null ? 'Show code' : 'New code', icon: Icons.qr_code_2, small: true, onTap: () => _code(sid)),
+    return RefreshIndicator(
+      color: K.purple,
+      onRefresh: () async => ref.invalidate(pickupsProvider(sid)),
+      child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 28), children: [
+        Row(children: [
+          Expanded(child: Text('Pickup', style: K.h1())),
+          KButton('Add person', expand: false, small: true, onTap: () => _add(sid)),
         ]),
-      ),
-      const SizedBox(height: 12),
-      GCard(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Approved Pickup People', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 10),
-          pk.when(
-            loading: () => const SkeletonLines(),
-            error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(pickupsProvider(sid))),
-            data: (l) => l.isEmpty
-                ? Text('No pickup people yet.', style: TextStyle(fontSize: 12, color: g.muted))
-                : Column(children: [
-                    for (final p in l)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: g.surface, borderRadius: BorderRadius.circular(16)),
+        const SizedBox(height: 16),
+        pk.when(
+          skipLoadingOnReload: true,
+          loading: () => const SkeletonLines(),
+          error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(pickupsProvider(sid))),
+          data: (l) => l.isEmpty
+              ? const KCard(dashed: true, child: Center(child: Text('No pickup people yet.', style: TextStyle(fontFamily: K.font, fontSize: 12, color: K.muted))))
+              : Column(children: [
+                  for (final p in l)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: KCard(
+                        padding: const EdgeInsets.all(16),
                         child: Row(children: [
-                          Avatar('${p['fullName']}'),
-                          const SizedBox(width: 12),
+                          KAvatar('${p['fullName']}', size: 46, bg: '${p['relation']}'.toLowerCase().contains('mother') ? const Color(0xFFFFE0D9) : K.lilac, fg: '${p['relation']}'.toLowerCase().contains('mother') ? const Color(0xFF9A2F14) : K.purple),
+                          const SizedBox(width: 14),
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text('${p['fullName']}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                              Text('${p['relation']}${p['phone'] != null ? ' · ${p['phone']}' : ''}${p['isOneTime'] == true ? ' · Today only' : ''}', style: TextStyle(fontSize: 12, color: g.muted)),
+                              Text('${p['fullName']}', style: K.strong(16)),
+                              Text('${p['relation']}${p['phone'] != null ? ' · ${p['phone']}' : ''}${p['isOneTime'] == true ? ' · Today only' : ''}', style: K.body()),
                             ]),
                           ),
+                          const SizedBox(width: 8),
+                          const KTag('Approved', bg: Color(0xFFD7F4EA), fg: Color(0xFF065F46)),
                           if (p['isPermanent'] != true)
-                            IconButton(icon: const Icon(Icons.delete_outline, color: G.allergy), onPressed: () => _remove(sid, '${p['id']}')),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: GestureDetector(onTap: () => _remove(sid, '${p['id']}'), child: const Icon(Icons.delete_outline, color: G.allergy)),
+                            ),
                         ]),
                       ),
-                  ]),
-          ),
-        ]),
-      ),
-    ]);
+                    ),
+                ]),
+        ),
+      ]),
+    );
   }
 }

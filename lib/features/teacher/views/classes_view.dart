@@ -1,14 +1,22 @@
 import '../../../widgets/skeleton.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme.dart';
 import '../../../widgets/common.dart';
 import '../teacher_data.dart';
 
-/// Web "Classes & Student Directory".
-class ClassesView extends ConsumerWidget {
+/// Web "Classes & Student Directory": first shows all classes, tap one to open its detail view.
+class ClassesView extends ConsumerStatefulWidget {
   const ClassesView({super.key});
+  @override
+  ConsumerState<ClassesView> createState() => _ClassesViewState();
+}
+
+class _ClassesViewState extends ConsumerState<ClassesView> {
+  String? _selectedRoomId;
+  String _studentQuery = '';
 
   void _contact(BuildContext context, J s, String room) {
     final g = context.g;
@@ -77,98 +85,134 @@ class ClassesView extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final g = context.g;
-    final q = ref.watch(teacherSearchProvider).trim().toLowerCase();
     return AsyncBody<List<J>>(
       value: ref.watch(roomsProvider),
       onRetry: () => ref.invalidate(roomsProvider),
       builder: (rooms) {
         if (rooms.isEmpty) return const EmptyCard(icon: Icons.school_outlined, title: 'No classes yet');
-        final activeId = rooms.any((r) => r['id'] == ref.watch(activeRoomIdProvider)) ? ref.watch(activeRoomIdProvider)! : rooms.first['id'] as String;
-        final room = rooms.firstWhere((r) => r['id'] == activeId);
-        final roster = ref.watch(rosterProvider(activeId)).maybeWhen(data: (d) => d, orElse: () => <J>[]);
-        final rosterLoading = ref.watch(rosterProvider(activeId)).isLoading;
-        final inCount = roster.where((s) => isIn(s['attendance_status'] as String?)).length;
-        final outCount = roster.where((s) => s['attendance_status'] == 'CHECK_OUT').length;
-        final allergyCount = roster.where((s) => asList(s['allergy_badges']).isNotEmpty).length;
-        final visible = roster.where((s) => '${s['first_name']} ${s['last_name']}'.toLowerCase().contains(q)).toList();
+        final selectedRoom = _selectedRoomId == null
+            ? null
+            : rooms.where((r) => r['id'] == _selectedRoomId).firstOrNull;
 
-        return ListView(children: [
-          // Hero with room pills
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(gradient: g.heroGradient, borderRadius: BorderRadius.circular(24), border: Border.all(color: g.border.withValues(alpha: .6))),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Classes & Student Directory', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -.3, color: g.dark ? Colors.white : const Color(0xFF1E293B))),
-              const SizedBox(height: 4),
-              Text('Select a class to view class details, student roster, and call parents directly.', style: TextStyle(fontSize: 12, color: g.dark ? const Color(0xFFCBD5E1) : const Color(0xFF475569))),
-              const SizedBox(height: 14),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final r in rooms)
-                  GestureDetector(
-                    onTap: () => ref.read(activeRoomIdProvider.notifier).state = r['id'] as String,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        gradient: r['id'] == activeId ? G.pillGradient : null,
-                        color: r['id'] == activeId ? null : g.elevated,
-                        border: r['id'] == activeId ? null : Border.all(color: g.border),
-                        borderRadius: BorderRadius.circular(999),
+        if (selectedRoom == null) {
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            const Text('Classes', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 12),
+            for (final r in rooms)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(24),
+                  onTap: () {
+                    ref.read(activeRoomIdProvider.notifier).state = r['id'] as String;
+                    setState(() {
+                      _selectedRoomId = r['id'] as String;
+                      _studentQuery = '';
+                    });
+                  },
+                  child: GCard(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Expanded(
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text('${r['name']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                              if (r['ageBand'] != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                  decoration: BoxDecoration(gradient: G.pillGradient, borderRadius: BorderRadius.circular(999)),
+                                  child: Text('${r['ageBand']}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white)),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (r['classCode'] != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(color: g.surface, borderRadius: BorderRadius.circular(999)),
+                            child: Text('${r['classCode']}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, fontFamily: 'monospace', color: g.primary)),
+                          ),
+                      ]),
+                      const SizedBox(height: 10),
+                      Divider(height: 1, color: g.border),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            r['maxRatio'] != null ? 'Max Ratio 1:${r['maxRatio']}' : 'Classroom Roster',
+                            style: TextStyle(fontSize: 12, color: g.muted),
+                          ),
+                          Row(children: [
+                            Text('Open', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: g.primary)),
+                            const SizedBox(width: 2),
+                            Icon(Icons.chevron_right, size: 16, color: g.primary),
+                          ]),
+                        ],
                       ),
-                      child: Text('${r['name']}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: r['id'] == activeId ? Colors.white : g.text)),
-                    ),
-                  ),
-              ]),
-            ]),
-          ),
-          const SizedBox(height: 16),
-          // Class details
-          GCard(
-            padding: const EdgeInsets.all(20),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${room['name']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                if (room['ageBand'] != null) Text('Age Band: ${room['ageBand']}', style: TextStyle(fontSize: 12, color: g.muted)),
-                if (room['classCode'] != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                    decoration: BoxDecoration(color: const Color(0xFFA855F7).withValues(alpha: .1), borderRadius: BorderRadius.circular(999)),
-                    child: Text('Code: ${room['classCode']}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, fontFamily: 'monospace', color: g.dark ? const Color(0xFFD8B4FE) : const Color(0xFF7E22CE))),
-                  ),
-                if (room['maxRatio'] != null) Text('Max Ratio: 1:${room['maxRatio']}', style: TextStyle(fontSize: 12, color: g.muted)),
-              ]),
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.only(top: 12),
-                decoration: BoxDecoration(border: Border(top: BorderSide(color: g.border))),
-                child: GestureDetector(
-                  onTap: () => ref.read(teacherViewProvider.notifier).state = 'roster',
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    decoration: BoxDecoration(color: g.surface, border: Border.all(color: g.border), borderRadius: BorderRadius.circular(999)),
-                    child: const Row(mainAxisSize: MainAxisSize.min, children: [Text('Open Classroom Feed', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600))]),
+                    ]),
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 1.9,
-                children: [
-                  _Box('Checked In', '$inCount / ${roster.length}', const Color(0xFF10B981), g.dark ? const Color(0xFF6EE7B7) : const Color(0xFF047857)),
-                  _Box('Checked Out', '$outCount', const Color(0xFF64748B), g.dark ? const Color(0xFFCBD5E1) : const Color(0xFF334155)),
-                  _Box('Allergies', '$allergyCount', const Color(0xFFF59E0B), g.dark ? const Color(0xFFFCD34D) : const Color(0xFFB45309)),
-                  _Box('Total Students', '${roster.length}', const Color(0xFFA855F7), g.dark ? const Color(0xFFD8B4FE) : const Color(0xFF7E22CE)),
-                ],
-              ),
+          ]);
+        }
+
+        final activeId = selectedRoom['id'] as String;
+        final room = selectedRoom;
+        final roster = ref.watch(rosterProvider(activeId)).maybeWhen(data: (d) => d, orElse: () => <J>[]);
+        final rosterLoading = ref.watch(rosterProvider(activeId)).isLoading;
+        final sq = _studentQuery.trim().toLowerCase();
+        final visible = roster.where((s) => '${s['first_name']} ${s['last_name']}'.toLowerCase().contains(sq)).toList();
+
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          // Class details with Back button
+          GCard(
+            padding: const EdgeInsets.all(20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                GestureDetector(
+                  onTap: () => setState(() => _selectedRoomId = null),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: g.surface,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: g.border),
+                    ),
+                    child: const Icon(Icons.arrow_back, size: 17),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text('${room['name']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+              ]),
+              const SizedBox(height: 4),
+              Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                if (room['ageBand'] != null) Text('Age Band: ${room['ageBand']}', style: TextStyle(fontSize: 12, color: g.muted)),
+                if (room['classCode'] != null)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: '${room['classCode']}'));
+                      toast(context, 'Class code copied.');
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(color: const Color(0xFFA855F7).withValues(alpha: .1), borderRadius: BorderRadius.circular(999)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text('Code: ${room['classCode']}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, fontFamily: 'monospace', color: g.dark ? const Color(0xFFD8B4FE) : const Color(0xFF7E22CE))),
+                        const SizedBox(width: 5),
+                        Icon(Icons.copy, size: 13, color: g.dark ? const Color(0xFFD8B4FE) : const Color(0xFF7E22CE)),
+                      ]),
+                    ),
+                  ),
+              ]),
             ]),
           ),
           const SizedBox(height: 16),
@@ -177,8 +221,20 @@ class ClassesView extends ConsumerWidget {
             padding: const EdgeInsets.all(20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Students in ${room['name']} (${visible.length})', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 2),
-              Text('Tap a student to view parent & call', style: TextStyle(fontSize: 12, color: g.muted)),
+              const SizedBox(height: 10),
+              TextField(
+                onChanged: (v) => setState(() => _studentQuery = v),
+                style: const TextStyle(fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: 'Search student...',
+                  prefixIcon: Icon(Icons.search, size: 18, color: g.muted),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: g.border)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: g.border)),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: g.primary)),
+                ),
+              ),
               const SizedBox(height: 12),
               if (rosterLoading)
                 const SizedBox(height: 240, child: SkeletonRows())
@@ -220,20 +276,4 @@ class ClassesView extends ConsumerWidget {
       },
     );
   }
-}
-
-class _Box extends StatelessWidget {
-  const _Box(this.label, this.value, this.color, this.labelColor);
-  final String label, value;
-  final Color color, labelColor;
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(16)),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: labelColor)),
-          const SizedBox(height: 4),
-          Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, fontFamily: 'monospace')),
-        ]),
-      );
 }

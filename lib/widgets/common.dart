@@ -14,6 +14,9 @@ class AsyncBody<T> extends StatelessWidget {
   final VoidCallback? onRetry;
   @override
   Widget build(BuildContext context) => value.when(
+        // Keep showing the current data while a background refresh runs (no skeleton flash).
+        skipLoadingOnReload: true,
+        skipLoadingOnRefresh: true,
         data: builder,
         loading: () => skeleton ?? const SkeletonList(),
         error: (e, _) => ErrorView(error: e, onRetry: onRetry),
@@ -58,7 +61,7 @@ class EmptyCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
       decoration: BoxDecoration(
         color: g.elevated,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: g.border),
       ),
       child: Column(children: [
@@ -147,7 +150,7 @@ class FilterPill extends StatelessWidget {
 
 /// `rounded-3xl border bg-gemini-elevated` card.
 class GCard extends StatelessWidget {
-  const GCard({super.key, required this.child, this.padding = const EdgeInsets.all(20), this.gradient, this.color});
+  const GCard({super.key, required this.child, this.padding = const EdgeInsets.all(14), this.gradient, this.color});
   final Widget child;
   final EdgeInsets padding;
   final Gradient? gradient;
@@ -160,7 +163,7 @@ class GCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: gradient == null ? (color ?? g.elevated) : null,
         gradient: gradient,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: g.border),
         boxShadow: gradient != null ? g.cardShadow : null,
       ),

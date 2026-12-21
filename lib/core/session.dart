@@ -7,7 +7,6 @@ AppRole roleFromApi(String? r) {
   switch (r) {
     case 'BRANCH_ADMIN':
     case 'ACCOUNTANT':
-    case 'HQ_SUPER_ADMIN':
       return AppRole.admin;
     case 'TEACHER':
     case 'STAFF':

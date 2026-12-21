@@ -108,7 +108,7 @@ class _TeacherShellState extends ConsumerState<TeacherShell>
           portalName: 'Teacher & Staff',
           roleBadge: role,
           searchHint: 'Find a child...',
-          onSearch: (view == 'home' || view == 'roster')
+          onSearch: (view == 'home' || view == 'roster' || view == 'classes' || view == 'media' || view == 'chats')
               ? null
               : (v) => ref.read(teacherSearchProvider.notifier).state = v,
           leftTitle: 'Rooms',
@@ -216,10 +216,8 @@ class _TeacherShellState extends ConsumerState<TeacherShell>
                     })),
             Builder(
                 builder: (ctx) => RailItem(
-                    item: const NavItem(
-                        'chats', 'Parent Chats', Icons.forum_outlined),
+                    item: const NavItem('chats', 'Messages', Icons.forum_outlined),
                     active: view == 'chats',
-                    trailing: const Icon(Icons.chevron_right, size: 18),
                     onTap: () {
                       Navigator.pop(ctx);
                       go('chats');

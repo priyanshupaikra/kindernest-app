@@ -25,12 +25,15 @@ final activitiesProvider = FutureProvider.autoDispose<List<J>>((ref) async {
 });
 
 final teacherThreadsProvider = FutureProvider.autoDispose<List<J>>((ref) async {
+  refreshOnChatEvents(ref);
   final r = await ref.read(apiProvider).get('/messages/threads');
   return asList(r['threads']);
 });
 
 final pendingSyncProvider = StateProvider<int>((_) => 0);
 final teacherViewProvider = StateProvider<String>((_) => 'home');
+/// Chat menu: 'parent' (parents + class group) or 'admin' (1:1 with the school admin).
+final teacherChatTabProvider = StateProvider<String>((_) => 'parent');
 final activeRoomIdProvider = StateProvider<String?>((_) => null);
 final teacherSearchProvider = StateProvider<String>((_) => '');
 

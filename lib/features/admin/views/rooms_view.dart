@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api.dart';
+import '../../../core/format.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme.dart';
 import '../../../widgets/common.dart';
@@ -70,7 +71,7 @@ class AdminRoomsView extends ConsumerWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Classes (${list.length})', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+                  Text('Classes & Programs (${list.length})', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
                   PillButton(
                     label: '+ Add Class',
                     small: true,
@@ -88,52 +89,67 @@ class AdminRoomsView extends ConsumerWidget {
               else
                 ...list.map((r) {
                   final code = '${r['class_code'] ?? ''}';
+                  final feeItems = (r['fee_items'] as List?) ?? const [];
+                  final totalMinor = (r['total_fee_minor'] ?? r['base_fee_minor'] ?? 0) as num;
+                  final ageBand = '${r['age_band'] ?? ''}'.trim();
                   return Container(
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: g.surfaceAlt,
+                      color: g.elevated,
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: g.border),
+                      boxShadow: g.cardShadow,
                     ),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(color: g.surface, shape: BoxShape.circle),
-                          child: Icon(Icons.meeting_room_outlined, color: g.primary, size: 20),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('${r['name']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${r['age_band'] ?? ''} · Cap ${r['capacity'] ?? 0} · Ratio 1:${r['max_ratio'] ?? 6}',
-                                style: TextStyle(fontSize: 12, color: g.muted),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text('${r['name']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                                  if (ageBand.isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                      decoration: BoxDecoration(gradient: G.pillGradient, borderRadius: BorderRadius.circular(999)),
+                                      child: Text(ageBand, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white)),
+                                    ),
+                                  if (code.isNotEmpty)
+                                    GestureDetector(
+                                      onTap: () {
+                                        Clipboard.setData(ClipboardData(text: code));
+                                        toast(context, 'Copied class code $code');
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: g.surface,
+                                          borderRadius: BorderRadius.circular(999),
+                                          border: Border.all(color: g.border),
+                                        ),
+                                        child: Text(code, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: g.primary)),
+                                      ),
+                                    ),
+                                ],
                               ),
-                            ],
-                          ),
-                        ),
-                        if (code.isNotEmpty)
-                          GestureDetector(
-                            onTap: () {
-                              Clipboard.setData(ClipboardData(text: code));
-                              toast(context, 'Copied class code $code');
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: g.surface,
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: g.border),
-                              ),
-                              child: Text(code, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: g.primary)),
                             ),
-                          ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Ratio 1:${r['max_ratio'] ?? 6} · ${feeItems.length} curriculum/activity fee items',
+                          style: TextStyle(fontSize: 12, color: g.muted),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Total Fee: ${fmtMoney(totalMinor)}',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: g.text),
+                        ),
                       ],
                     ),
                   );
